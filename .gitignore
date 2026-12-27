@@ -1,0 +1,3 @@
+/private/
+/roms/**
+!/roms/rom_cache.json

@@ -1,0 +1,87 @@
+Exempt from 'Game Genie Encryption Schemes' by Lazy Bastard
+https://gamehacking.org/library/114
+
+Genesis (also known as Megadrive) Game Genie encryption works as such:
+
+Original Game Genie code format: XXXX-XXXX
+
+Genesis ROM address/value format: YYYYYY:YYYY
+
+
+Each character in a Genesis GG code represents a five-digit binary number. Here is a table:
+
+A = 00000
+B = 00001
+C = 00010
+D = 00011
+E = 00100
+F = 00101
+G = 00110
+H = 00111
+J = 01000
+K = 01001
+L = 01010
+M = 01011
+N = 01100
+P = 01101
+R = 01110
+S = 01111
+T = 10000
+V = 10001
+W = 10010
+X = 10011
+Y = 10100
+Z = 10101
+0 = 10110
+1 = 10111
+2 = 11000
+3 = 11001
+4 = 11010
+5 = 11011
+6 = 11100
+7 = 11101
+8 = 11110
+9 = 11111
+
+After converting each character to its binary equivalent, append them all together into a 40-digit binary number, then break this number up into 8-digit pieces. 
+
+
+Next, run it through this transposition cipher:
+
+Code:   ijklmnop IJKLMNOP ABCDEFGH defghabc QRSTUVWX
+Clear:  ABCDEFGH IJKLMNOP QRSTUVWX abcdefgh ijklmnop
+
+Finally, convert each 8-digit binary number to hexadecimal. The first three comprise the address, and the last two comprise the value.
+
+
+
+
+Example:
+
+ABD5-78F7 [original GG code]
+
+A = 00000
+B = 00001
+D = 00011
+5 = 11011
+7 = 11101
+8 = 11110
+F = 00101
+7 = 11101
+
+Result = 0000000001000111101111101111100010111101
+
+Broken up = 00000000 01000111 10111110 11111000 10111101
+
+
+Encrypted: ijklmnop IJKLMNOP ABCDEFGH defghabc QRSTUVWX
+Encrypted: 00000000 01000111 10111110 11111000 10111101
+
+
+Decrypted: ABCDEFGH IJKLMNOP QRSTUVWX abcdefgh ijklmnop
+Decrypted: 10111110 01000111 10111101 00011111 00000000
+
+
+Converted to hex: BE 47 BD 1F 00
+
+ROM Address and value: BE47BD:1F00

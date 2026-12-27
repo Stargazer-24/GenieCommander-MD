@@ -1,0 +1,211 @@
+/* PSG has 4 channels: 3 square wave + 1 noise generator.
+*
+*  Each square wave channel is controlled by 2 registers: one for the attenuation, and one for the wave generator’s counter.
+*  The attenuation registers are 4 bits in size, allowing values from '0' - full volume, to '15(0xf)' - silence.
+*  The counter registers are 10 bits in size, and store half-period time. These counters are clocked by Z80 freq / 16.
+*  Therefore, output frequency of wave channel (for NTSC clock) is F = 3579545Hz / (2 * 16 * <reg_value>)
+*
+*  Programming PSG is done by writing one byte at a time:
+*  First byte (for square wave channels):
+*  Bit 7    : Latch. '1' indicates this is the first (or only) byte being written
+*  Bits 6-5 : Channel ID [0-2]
+*  Bit 4    : Data type. '1' if data bits contain attenuation value, '0' if they contain the counter value
+*  Bits 3-0 : The data. Either all 4 bits of the attenuation value, or the lower 4 bits of counter value
+*
+*  Second byte (for square wave channels):
+*  Bit 7    : Latch. '0' indicates this is the second byte, and will only contain the remainder of data
+*  Bit 6    : Unused
+*  Bits 5-0 : Upper 6 bits of data
+*
+*  First byte (for noise channel):
+*  Bit 7    : Always '1'.
+*  Bits 6-5 : Channel ID ('3')
+*  Bit 4    : Data type. '1' if data bits contain attenuation value, '0' if they contain mode and clock source
+*  Bits 3-0 : The data. Either 4 bits of the attenuation value, or 3 bits of configuration value
+*  configuration:
+*  Bit 3    : Unsued/set to '0'
+*  Bit 2    : Noise type. When it is '1', the noise will be white noise, periodic noise if '0'.
+*  Bits 1-0 : Clock source. '0' - 3.58Mhz/2, '1' - 3.58Mhz/4, '2' - 3.58MHz/8, '3' - output of Square wave channel #3
+*/
+
+    INCLUDE <z80_def.i80>   ; basic definitions
+
+CMD_PORT    EQU     $0050
+NUM_OF_SFX  EQU     5
+
+    ORG $0000
+
+    IM 1                    ; Set interrupt mode 1 - single handler is located at $0038
+
+    XOR A
+    LD (CMD_PORT), A        ; Reset input command
+
+restart
+    LD SP, $2000            ; Initialize stack
+    CALL silence_channels
+
+main_loop
+    LD A, (CMD_PORT)
+    OR A
+    JP Z, main_loop         ; Spin on command variable
+
+    JP play_sound
+
+;------------------------------------------------------------------------------
+
+    BLOCK $0038-$           ; Maskable interrupts handler
+    RETI
+
+;------------------------------------------------------------------------------
+
+    BLOCK $0066-$           ; NMI handler
+    RETN
+
+;------------------------------------------------------------------------------
+
+play_sound
+    LD A, (CMD_PORT)
+    SLA A
+    LD C, A
+    XOR A
+    LD (CMD_PORT), A        ; Reset input cmd
+    LD A, C
+    CP NUM_OF_SFX*2+1       ; Check command id
+    JP NC, main_loop
+    LD B, $0
+    LD HL, jump_table
+    ADD HL, BC              ; Make jump table offset
+    LD BC, (HL)
+    LD HL, main_loop
+    PUSH HL                 ; Set second return address to "main_loop"
+    PUSH BC                 ; Set return address to one from jump table
+    LD HL, PSGPORT          ; Load HL with Z80 address of SN76489 PSG register
+    RET                     ; Jump to subroutine
+
+;------------------------------------------------------------------------------
+; Input: C = number of milliseconds
+; Uses: A, B, C
+delay_ms
+    LD B, $59               ; 7 TS
+.loop                       ; 40 TS / iteration -> 3560 TS total = ~1 ms @3.58MHz
+    LD A, (CMD_PORT)        ; 13 TS
+    OR A                    ; 4 TS
+    JP NZ, restart          ; restart if new command is arrived (10 TS)
+    DJNZ .loop              ; 13 TS (continue) / 8 TS (next)
+    DEC C                   ; 4 TS
+    JP NZ, delay_ms         ; 10 TS
+    RET
+
+;------------------------------------------------------------------------------
+
+silence_channels
+    LD HL, PSGPORT
+    LD (HL), $FF            ; Set channel #4 attenuation=0xF (silence)
+    LD (HL), $DF            ; Set channel #3 attenuation=0xF (silence)
+    LD (HL), $BF            ; Set channel #2 attenuation=0xF (silence)
+    LD (HL), $9F            ; Set channel #1 attenuation=0xF (silence)
+    RET
+
+;------------------------------------------------------------------------------
+
+play_sfx_1
+    LD (HL), $A8            ; 1010.1000
+    LD (HL), 7              ; 0000.0111 Set channel #2 counter to 120 -> ~932Hz
+
+    LD (HL), $B0            ; 1011.0000 Set channel #2 attenuation to 0
+
+    LD C, 8
+    CALL delay_ms           ; Delay 8ms
+    JP silence_channels
+
+;------------------------------------------------------------------------------
+
+play_sfx_2
+    LD (HL), $E4            ; 1110.0100 Set channel #4 mode = white noise, clock = 3.58MHz/2
+    LD E, $F0               ; 1111.0000 Initial channel #4 attenuation = 0
+    LD D, 10                ; Initial delay, 10ms
+
+.loop
+    LD (HL), E              ; Set channel #4 attenuation
+
+    LD C, D
+    CALL delay_ms           ; Delay (10+i*5)ms
+
+    LD A, 3                 ; Increment delay by 3ms
+    ADD A, D
+    LD D, A
+
+    LD A, $FF
+    INC E                   ; Increment attenuation
+    CP E
+    JP NZ, .loop            ; Loop until attenuation is max
+
+    JP silence_channels
+
+;------------------------------------------------------------------------------
+
+play_sfx_3
+    LD (HL), $AF            ; 1010.1111
+    LD (HL), 6              ; 0000.0110 Set channel #2 counter to 111 -> ~1kHz
+
+    LD (HL), $B2            ; 1011.0010 Set channel #2 attenuation to '2'
+
+    LD C, 50
+    CALL delay_ms           ; Delay 50ms
+
+    JP silence_channels
+
+;------------------------------------------------------------------------------
+
+play_sfx_4
+    LD (HL), $AF            ; 1010.1111
+    LD (HL), 6              ; 0000.0110 Set channel #2 counter to 111 -> ~1kHz
+
+    LD (HL), $B0            ; 1011.0010 Set channel #2 attenuation to '0' (full volume)
+
+    LD D, 3
+.loop
+    LD C, 250d
+    CALL delay_ms           ; Delay 250ms
+
+    DEC D
+    JR  NZ, .loop           ; Total time 750ms
+
+    JP silence_channels
+
+;------------------------------------------------------------------------------
+
+play_sfx_5
+    LD (HL), $E4            ; 1110.0100 Set channel #4 mode = white noise, clock = 3.58MHz/2
+    LD E, $F0               ; 1111.0000 Initial channel #4 attenuation is '0' (full volume)
+    LD D, $0A               ; Initial delay is 10ms
+
+.loop
+    LD (HL), E              ; Update channel #4 attenuation
+
+    LD C, D
+    CALL delay_ms           ; Delay (10+i*10)ms
+
+    INC E                   ; Increase channel attenuation
+
+    LD A, $0A               ; Increment delay by 10ms
+    ADD A, D
+    LD D, A
+
+    LD A, $FF
+    CP E
+    JP NZ, .loop            ; Loop until attenuation is max
+
+    JP silence_channels
+
+;------------------------------------------------------------------------------
+
+jump_table
+    dw silence_channels     ; 0 - silence/reset
+    dw play_sfx_1           ; 1 - editor cursor move
+    dw play_sfx_2           ; 2 - erase code char
+    dw play_sfx_3           ; 3 - write code char
+    dw play_sfx_4           ; 4 - error message
+    dw play_sfx_5           ; 5 - erase code/all
+
+END

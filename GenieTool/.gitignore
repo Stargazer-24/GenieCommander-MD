@@ -1,0 +1,11 @@
+*.bak
+*.filters
+*.user
+
+/Debug/
+/Release/**
+!/Release/GenieTool.exe
+/.vs/
+/x64/
+
+

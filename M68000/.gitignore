@@ -1,0 +1,5 @@
+*.layout
+*.bak
+
+/out/**
+!/out/rom.bin
